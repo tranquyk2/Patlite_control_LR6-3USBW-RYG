@@ -1,0 +1,701 @@
+Option Explicit
+
+'*******************************************************************************
+'* Definition for USB operation
+'*******************************************************************************
+
+Private Const OPEN_EXISTING = 3
+Private Const INVALID_HANDLE_VALUE = -1
+
+Private Const DIGCF_PRESENT = &H2
+Private Const DIGCF_DEVICEINTERFACE = &H10
+
+Private Const GENERIC_WRITE = &H40000000
+Private Const GENERIC_READ = &H80000000
+Private Const FILE_ATTRIBUTE_NORMAL = &H80
+Private Const CREATE_ALWAYS = 2
+Private Const OPEN_ALWAYS = 4
+Private Const FILE_SHARE_READ = &H1
+Private Const FILE_SHARE_WRITE = &H2
+
+Private Const WAIT_OBJECT_0 = 0
+
+
+Private Type GUID
+    Data1 As Long
+    Data2 As Integer
+    Data3 As Integer
+    Data4(7) As Byte
+End Type
+
+
+Private Type HIDD_ATTRIBUTES
+    Size As Long
+    VendorID As Integer
+    ProductID As Integer
+    VersionNumber As Integer
+End Type
+
+Private Type HIDP_CAPS
+    Usage As Integer
+    UsagePage As Integer
+    InputReportByteLength As Integer
+    OutputReportByteLength As Integer
+    FeatureReportByteLength As Integer
+    Reserved(16) As Integer
+    NumberLinkCollectionNodes As Integer
+    NumberInputButtonCaps As Integer
+    NumberInputvalueCaps As Integer
+    NumberInputDataIndices As Integer
+    NumberOutputButtonCaps As Integer
+    NumberOutputvalueCaps As Integer
+    NumberOutputDataIndices As Integer
+    NumberFeatureButtonCaps As Integer
+    NumberFeaturevalueCaps As Integer
+    NumberFeatureDataIndices As Integer
+End Type
+
+
+Private Type HidP_value_Caps
+    UsagePage As Integer
+    ReportID As Byte
+    IsAlias As Long
+    BitField As Integer
+    LinkCollection As Integer
+    LinkUsage As Integer
+    LinkUsagePage As Integer
+    IsRange As Long
+    IsStringRange As Long
+    IsDesignatorRange As Long
+    IsAbsolute As Long
+    HasNull As Long
+    Reserved As Byte
+    BitSize As Integer
+    ReportCount As Integer
+    Reserved2 As Integer
+    Reserved3 As Integer
+    Reserved4 As Integer
+    Reserved5 As Integer
+    Reserved6 As Integer
+    LogicalMin As Long
+    LogicalMax As Long
+    PhysicalMin As Long
+    PhysicalMax As Long
+    UsageMin As Integer
+    UsageMax As Integer
+    StringMin As Integer
+    StringMax As Integer
+    DesignatorMin As Integer
+    DesignatorMax As Integer
+    DataIndexMin As Integer
+    DataIndexMax As Integer
+End Type
+
+Private Type SP_DEVICE_INTERFACE_DATA
+    cbSize As Long
+    InterfaceClassGuid As GUID
+    Flags As Long
+    Reserved As LongPtr
+End Type
+
+Private Type SP_DEVICE_INTERFACE_DETAIL_DATA
+    cbSize As Long
+    devicepath1 As Byte
+    devicepath2 As Byte
+End Type
+
+Private Type SP_DEVINFO_DATA
+    cbSize As Long
+    ClassGuid As GUID
+    DevInst As Long
+    Reserved As Long
+End Type
+
+
+Type OVERLAPPED
+    Internal As LongPtr
+    InternalHigh As LongPtr
+    Offset As Long
+    OffsetHigh As Long
+    hEvent As LongPtr
+End Type
+
+Type SECURITY_ATTRIBUTES
+    nLength As Long
+    lpSecurityDescriptor As LongPtr
+    bInheritHandle As Long
+End Type
+
+
+Private Declare PtrSafe Function HidD_GetHidGuid Lib "hid.dll" _
+    (ByRef HidGuid As GUID) As Long
+
+Private Declare PtrSafe Function CreateFile Lib "kernel32" Alias "CreateFileA" _
+    (ByVal lpFileName As String, ByVal dwDesiredAccess As Long, ByVal dwShareMode As Long, lpSecurityAttributes As Long, ByVal dwCreationDisposition As Long, ByVal dwFlagsAndAttributes As Long, ByVal hTemplateFile As LongPtr) As LongPtr
+Private Declare PtrSafe Function ReadFile Lib "kernel32" _
+    (ByVal hFile As LongPtr, lpBuffer As Any, ByVal nNumberOfBytesToRead As Long, lpNumberOfBytesRead As Long, lpOverlapped As OVERLAPPED) As Long
+Private Declare PtrSafe Function WriteFile Lib "kernel32" _
+    (ByVal hFile As LongPtr, lpBuffer As Any, ByVal nNumberOfBytesToWrite As Long, lpNumberOfBytesWritten As Long, lpOverlapped As OVERLAPPED) As Long
+Private Declare PtrSafe Function CloseHandle Lib "kernel32" _
+    (ByVal hObject As LongPtr) As Long
+
+
+Private Declare PtrSafe Function HidD_GetPreparsedData Lib "hid.dll" _
+    (ByVal HidDeviceObject As LongPtr, ByRef PreparsedData As LongPtr) As Long
+Private Declare PtrSafe Function HidP_GetCaps Lib "hid.dll" _
+    (ByVal PreparsedData As LongPtr, ByRef Capabilities As HIDP_CAPS) As Long
+Private Declare PtrSafe Function HidD_FreePreparsedData Lib "hid.dll" _
+    (ByRef PreparsedData As LongPtr) As Long
+
+Private Declare PtrSafe Function HidD_GetAttributes Lib "hid.dll" _
+    (ByVal HidDeviceObject As LongPtr, ByRef Attributes As HIDD_ATTRIBUTES) As Long
+
+
+
+
+Private Declare PtrSafe Function SetupDiCreateDeviceInfoList Lib "setupapi.dll" _
+    (ByRef ClassGuid As GUID, ByVal hwndParent As Long) As Long
+Private Declare PtrSafe Function SetupDiDestroyDeviceInfoList Lib "setupapi.dll" _
+    (ByVal DeviceInfoSet As LongPtr) As Long
+Private Declare PtrSafe Function SetupDiEnumDeviceInterfaces Lib "setupapi.dll" _
+    (ByVal DeviceInfoSet As LongPtr, ByVal DeviceInfoData As Long, ByRef InterfaceClassGuid As GUID, ByVal MemberIndex As Long, ByRef DeviceInterfaceData As SP_DEVICE_INTERFACE_DATA) As Long
+Private Declare PtrSafe Function SetupDiGetClassDevs Lib "setupapi.dll" Alias "SetupDiGetClassDevsA" _
+    (ByRef ClassGuid As GUID, ByVal Enumerator As String, ByVal hwndParent As Long, ByVal Flags As Long) As LongPtr
+
+Private Declare PtrSafe Function SetupDiGetDeviceInterfaceDetail Lib "setupapi.dll" Alias "SetupDiGetDeviceInterfaceDetailW" _
+    (ByVal DeviceInfoSet As LongPtr, ByRef DeviceInterfaceData As SP_DEVICE_INTERFACE_DATA, ByVal DeviceInterfaceDetailData As LongPtr, ByVal DeviceInterfaceDetailDataSize As LongPtr, ByRef RequiredSize As Long, ByVal DeviceInfoData As LongPtr) As Long
+
+Private Declare PtrSafe Sub MoveMemory Lib "kernel32" Alias "RtlMoveMemory" _
+    (ByVal hpvDest As LongPtr, ByVal hpvSource As LongPtr, ByVal cbCopy As Long)
+
+
+
+Declare PtrSafe Function CreateEvent Lib "kernel32" Alias "CreateEventA" _
+    (lpEventAttributes As Long, ByVal bManualReset As Long, ByVal bInitialState As Long, ByVal lpName As String) As LongPtr
+Private Declare PtrSafe Function GetOverlappedResult Lib "kernel32" _
+    (ByVal hFile As LongPtr, lpOverlapped As OVERLAPPED, lpNumberOfBytesTransferred As Long, ByVal bWait As Long) As Long
+Declare PtrSafe Function WaitForSingleObject Lib "kernel32" _
+    (ByVal hHandle As LongPtr, ByVal dwMilliseconds As Long) As Long
+
+
+' File handle of the target USB device
+Dim g_hDevice As LongPtr
+' Data size from PC to device
+Dim g_nInputSize As Long
+' Data size from device to PC
+Dim g_nOutputSize As Long
+
+
+'*******************************************************************************
+'* Definition for LR6-USB
+'*******************************************************************************
+
+' vendor ID
+Private Const VENDOR_ID = &H191A
+
+' device ID
+Private Const DEVICE_ID = &H8003
+
+' command version
+Private Const COMMAND_VERSION = &H0
+
+' command ID
+Private Const COMMAND_ID = &H0
+
+' endpoint address for transmission from host to USB control stacked signal light
+Private Const ENDPOINT_ADDRESS = 1
+
+' timeout time for sending command
+Private Const SEND_TIMEOUT = 1000
+
+' protocol data area size
+Private Const SEND_BUFFER_SIZE = 8
+
+' LED unit color
+Private Const LED_COLOR_RED = 0     ' red
+Private Const LED_COLOR_YELLOW = 1  ' yellow
+Private Const LED_COLOR_GREEN = 2   ' green
+Private Const LED_COLOR_BLUE = 3    ' blue
+Private Const LED_COLOR_WHITE = 4   ' white
+
+' LED pattern
+Private Const LED_OFF = &H0         ' light off
+Private Const LED_ON = &H1          ' lighted
+Private Const LED_PATTERN1 = &H2    ' LED pattern 1
+Private Const LED_PATTERN2 = &H3    ' LED pattern 2
+Private Const LED_PATTERN3 = &H4    ' LED pattern 3
+Private Const LED_PATTERN4 = &H5    ' LED pattern 4
+Private Const LED_KEEP = &HF        ' keep current settings
+
+' buzzer pattern
+Private Const BUZZER_OFF = &H0      ' stop
+Private Const BUZZER_ON = &H1       ' buzzing (continuous)
+Private Const BUZZER_PATTERN1 = &H2 ' buzzer pattern 1
+Private Const BUZZER_PATTERN2 = &H3 ' buzzer pattern 2
+Private Const BUZZER_PATTERN3 = &H4 ' buzzer pattern 3
+Private Const BUZZER_PATTERN4 = &H5 ' buzzer pattern 4
+Private Const BUZZER_KEEP = &HF     ' keep current settings
+
+' buzzer pitch
+Private Const BUZZER_PITCH_OFF = &H0    ' stop
+Private Const BUZZER_PITCH1 = &H1       ' A6
+Private Const BUZZER_PITCH2 = &H2       ' Bó6
+Private Const BUZZER_PITCH3 = &H3       ' B6
+Private Const BUZZER_PITCH4 = &H4       ' C7
+Private Const BUZZER_PITCH5 = &H5       ' Dó7
+Private Const BUZZER_PITCH6 = &H6       ' D7
+Private Const BUZZER_PITCH7 = &H7       ' Eó7
+Private Const BUZZER_PITCH8 = &H8       ' E7
+Private Const BUZZER_PITCH9 = &H9       ' F7
+Private Const BUZZER_PITCH10 = &HA      ' Gó7
+Private Const BUZZER_PITCH11 = &HB      ' G7
+Private Const BUZZER_PITCH12 = &HC      ' Aó7
+Private Const BUZZER_PITCH13 = &HD      ' A7
+Private Const BUZZER_PITCH_DFLT_A = &HE ' default value for note A: D7
+Private Const BUZZER_PITCH_DFLT_B = &HF ' default value for sound B: (stop)
+
+
+Sub Run_Click()
+    Dim dwRet As Long
+    
+    Dim commandId As String
+    commandId = Sheet1.Range("COMMAND_ID").Value
+
+    ' Connect to a USB controlled stacked signal light via USB communication
+    dwRet = UsbOpen()
+    If dwRet <> 0 Then Exit Sub
+
+    Select Case commandId
+        Case "1"
+            ' Turn on and pattern the USB controlled stacked signal lights by specifying the LED color and LED pattern
+            dwRet = SetLight(Val(Sheet1.Range("LED_COLOR").Value), Val(Sheet1.Range("LED_PATTERN").Value))
+            
+        Case "2"
+            ' Pattern lighting of USB controlled stacked signal lights by specifying multiple LED colors and LED patterns
+            dwRet = SetTower(Sheet1.Range("RED").Value, Sheet1.Range("YELLOW").Value, Sheet1.Range("GREEN").Value, Sheet1.Range("BLUE").Value, Sheet1.Range("WHITE").Value)
+            
+        Case "3"
+            ' Specify buzzer pattern to buzz USB controlled stacked signal lights
+            dwRet = SetBuz(Sheet1.Range("BUZZER_PATTERN").Value, Sheet1.Range("BUZZER_LIMIT").Value)
+            
+            
+        Case "4"
+            ' Specify buzzer scale and pattern to buzz USB controlled laminated signal lights
+            dwRet = SetBuzEx(Sheet1.Range("BUZZER_PATTERN").Value, Sheet1.Range("BUZZER_LIMIT").Value, Sheet1.Range("PITCH1").Value, Sheet1.Range("PITCH2").Value)
+            
+        Case "5"
+            ' Turn off all LED units and stop the buzzer
+            dwRet = Reset()
+    End Select
+
+UsbClose:
+    ' Terminate USB communication with USB controlled stacked signal light
+    UsbClose
+
+End Sub
+
+
+'*******************************************************************************
+'* Connect to a USB controlled stacked signal light via USB communication
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function UsbOpen() As Long
+    Dim nVendorID As Long
+    Dim nDeviceID As Long
+    Dim ret As Long
+    Dim dwIndex As Long
+    Dim hDevInfo As LongPtr
+    Dim sDeviceInterfaceData As SP_DEVICE_INTERFACE_DATA
+    Dim DetailData As Long
+    Dim sDeviceInterfaceDetailData As SP_DEVICE_INTERFACE_DETAIL_DATA
+    Dim Needed As Long
+    Dim strDevicePath As String
+    Dim hDevice As LongPtr
+    Dim sHidpCaps As HIDP_CAPS
+    Dim NumMax As Integer
+    Dim guidHid As GUID
+    Dim PreparsedData As LongPtr
+    Dim dwCount As Long
+    Dim strBuff As String
+
+    UsbClose
+
+    nVendorID = VENDOR_ID
+    nDeviceID = DEVICE_ID
+
+
+    ret = HidD_GetHidGuid(guidHid)
+
+    ' Get a list of currently connected HID class devices
+    hDevInfo = SetupDiGetClassDevs(guidHid, vbNullString, 0, (DIGCF_PRESENT Or DIGCF_DEVICEINTERFACE))
+
+    dwIndex = 0
+    sDeviceInterfaceData.cbSize = LenB(sDeviceInterfaceData)
+    Do While (SetupDiEnumDeviceInterfaces(hDevInfo, 0, guidHid, dwIndex, sDeviceInterfaceData))
+        dwIndex = dwIndex + 1
+        ' Get the memory size of the device interface detailed information.
+        ret = SetupDiGetDeviceInterfaceDetail(hDevInfo, sDeviceInterfaceData, 0, 0, Needed, 0)
+
+        Dim DetailDataBuffer() As Byte
+
+        DetailData = Needed
+        sDeviceInterfaceDetailData.cbSize = LenB(sDeviceInterfaceDetailData)
+
+        ReDim DetailDataBuffer(Needed)
+
+        MoveMemory VarPtr(DetailDataBuffer(0)), VarPtr(sDeviceInterfaceDetailData), 4
+        ' Read detailed information about the device interface.
+        ret = SetupDiGetDeviceInterfaceDetail(hDevInfo, sDeviceInterfaceData, VarPtr(DetailDataBuffer(0)), DetailData, Needed, 0)
+
+        If ret Then
+
+            Dim pBuff() As Byte
+            ReDim pBuff(Needed - 6)
+
+            Dim i As Integer
+            For i = 0 To Needed - 6
+                pBuff(i) = DetailDataBuffer(i + 4)
+            Next
+            strDevicePath = pBuff
+
+            ' Get a file handle for the device
+            hDevice = CreateFile(strDevicePath, GENERIC_READ Or GENERIC_WRITE, (FILE_SHARE_READ Or FILE_SHARE_WRITE), 0, OPEN_EXISTING, 0, 0)
+
+            If hDevice <> INVALID_HANDLE_VALUE Then
+
+                Dim sHiddAttributes As HIDD_ATTRIBUTES
+
+                ret = HidD_GetAttributes(hDevice, sHiddAttributes)
+                ' Identify LR6-USB from Vendor ID and Device ID
+                If ret And sHiddAttributes.VendorID = nVendorID And sHiddAttributes.ProductID = nDeviceID Then
+
+                    ret = HidD_GetPreparsedData(hDevice, PreparsedData)
+                    If ret Then
+                        ret = HidP_GetCaps(PreparsedData, sHidpCaps)
+                        If ret Then
+                            g_nInputSize = sHidpCaps.InputReportByteLength
+                            g_nOutputSize = sHidpCaps.OutputReportByteLength
+                        End If
+                        HidD_FreePreparsedData PreparsedData
+
+                        If ret Then
+                            g_hDevice = hDevice
+                            SetupDiDestroyDeviceInfoList hDevInfo
+                            Exit Function
+                        End If
+                    End If
+                End If
+                CloseHandle hDevice
+                g_hDevice = INVALID_HANDLE_VALUE
+            End If
+        End If
+    Loop
+    SetupDiDestroyDeviceInfoList hDevInfo
+    Debug.Print ("device not found")
+End Function
+
+'*******************************************************************************
+'* Terminate USB communication with USB controlled stacked signal light
+'*******************************************************************************
+Private Sub UsbClose()
+    If g_hDevice <> INVALID_HANDLE_VALUE And g_hDevice <> 0 Then
+        CloseHandle g_hDevice
+    End If
+    g_hDevice = INVALID_HANDLE_VALUE
+    g_nInputSize = 0
+    g_nOutputSize = 0
+End Sub
+
+'*******************************************************************************
+'* Send command
+'*
+'*   argument
+'*     sendData[in]: Data to be sent
+'*     sendLength[in]: Send Data Size
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function SendCommand(ByRef sendData() As Byte, ByVal sendLength As Long) As Long
+    If g_hDevice = INVALID_HANDLE_VALUE Or g_hDevice = 0 Then
+        SendCommand = -1
+        Exit Function
+    End If
+
+    Dim pBuff() As Byte
+    ReDim pBuff(g_nOutputSize) As Byte
+
+    ' The first byte is fixed at 0x00, and the data to be sent is copied from the second byte.
+    MoveMemory VarPtr(pBuff(1)), VarPtr(sendData(0)), sendLength
+
+    Dim sOverlapped As OVERLAPPED
+    Dim dwWritten As Long
+    Dim ret As Boolean
+
+    sOverlapped.hEvent = CreateEvent(0, False, True, "")
+    ret = WriteFile(g_hDevice, pBuff(0), g_nOutputSize, dwWritten, sOverlapped)
+
+    Dim dwWait As Long
+
+    dwWait = WaitForSingleObject(sOverlapped.hEvent, SEND_TIMEOUT)
+    If dwWait = WAIT_OBJECT_0 Then
+        ret = GetOverlappedResult(g_hDevice, sOverlapped, dwWritten, True)
+        If ret <> True Then
+            SendCommand = -1
+            Exit Function
+        End If
+        Debug.Print ("The transmission was successful.")
+    End If
+
+    SendCommand = 0
+End Function
+
+'*******************************************************************************
+'* Turn on and pattern the USB controlled stacked signal lights by specifying the LED color and LED pattern.
+'* The buzzer and LED units other than the specified LED color will maintain their current state.
+'*
+'*   argument
+'*     color[in]: LED color to control (Red: 0, Yellow: 1, Green: 2, Blue: 3, White: 4)
+'*     state[in]: LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function SetLight(ByVal color As Byte, ByVal state As Byte) As Long
+    Dim sendData(SEND_BUFFER_SIZE - 1) As Byte
+
+    ' command version (0x00: fixed)
+    sendData(0) = COMMAND_VERSION
+
+    ' Command ID (0x00: fixed)
+    sendData(1) = COMMAND_ID
+
+    ' Buzzer control (keep current)
+    sendData(2) = BUZZER_KEEP
+
+    ' buzzer scale
+    sendData(3) = 0
+
+    ' LED control
+    sendData(4) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(5) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(6) = LED_KEEP * (2 ^ 4)
+    If color = LED_COLOR_RED Then           ' red
+        sendData(4) = (state * (2 ^ 4) Or LED_KEEP)
+
+    ElseIf color = LED_COLOR_YELLOW Then    ' yellow
+        sendData(4) = (LED_KEEP * (2 ^ 4) Or state)
+
+    ElseIf color = LED_COLOR_GREEN Then     ' green
+        sendData(5) = (state * (2 ^ 4) Or LED_KEEP)
+
+    ElseIf color = LED_COLOR_BLUE Then      ' blue
+        sendData(5) = (LED_KEEP * (2 ^ 4) Or state)
+
+    ElseIf color = LED_COLOR_WHITE Then     ' white
+        sendData(6) = state * (2 ^ 4)
+
+    Else
+        Debug.Print ("out of range color")
+        SetLight = -1
+        Exit Function
+    End If
+
+    ' Empty ((0x00: Fixed))
+    sendData(7) = 0
+
+    ' send command
+    Dim ret As Long
+    ret = SendCommand(sendData, UBound(sendData) + 1)
+    If ret <> 0 Then
+        Debug.Print ("failed to send data")
+        SetLight = -1
+        Exit Function
+    End If
+
+    SetLight = 0
+End Function
+
+'*******************************************************************************
+'* Pattern lighting of USB controlled stacked signal lights by specifying multiple LED colors and LED patterns
+'*
+'*   argument
+'*     red[in]: Red LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*     yellow[in]: Yellow LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*     green[in]: Green LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*     blue[in]: Blue LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*     white[in]: White LED pattern (off: 0, on: 0x1, LED pattern 1: 0x2, LED pattern 2: 0x3, LED pattern 3: 0x4, LED pattern 4: 0x5, keep current setting: 0x6 to 0xF)
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function SetTower(ByVal red As Byte, ByVal yellow As Byte, ByVal green As Byte, ByVal blue As Byte, ByVal white As Byte) As Long
+    Dim sendData(SEND_BUFFER_SIZE - 1) As Byte
+
+    ' command version (0x00: fixed)
+    sendData(0) = COMMAND_VERSION
+
+    ' Command ID (0x00: fixed)
+    sendData(1) = COMMAND_ID
+
+    ' Buzzer control (keep current)
+    sendData(2) = BUZZER_KEEP
+
+    ' buzzer scale
+    sendData(3) = 0
+
+    ' LED control
+    sendData(4) = (red * (2 ^ 4) Or yellow)
+    sendData(5) = (green * (2 ^ 4) Or blue)
+    sendData(6) = white * (2 ^ 4)
+
+    ' Empty ((0x00: Fixed))
+    sendData(7) = 0
+
+    ' send command
+    Dim ret As Long
+    ret = SendCommand(sendData, UBound(sendData) + 1)
+    If ret <> 0 Then
+        Debug.Print ("failed to send data")
+        SetTower = -1
+        Exit Function
+    End If
+
+    SetTower = 0
+End Function
+
+'*******************************************************************************
+'* Specify buzzer pattern to buzz USB controlled stacked signal lights.
+'* The LED unit will maintain its current state. /// LED unit maintains its current state; scale operates at default values.
+'*
+'*   argument
+'*     buz_state[in]: Buzzer pattern
+'*     limit[in]: Continuous operation: 0, frequency operation: 1-15
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function SetBuz(ByVal buz_state As Byte, ByVal limit As Byte) As Long
+    Dim sendData(SEND_BUFFER_SIZE - 1) As Byte
+
+    ' command version (0x00: fixed)
+    sendData(0) = COMMAND_VERSION
+
+    ' Command ID (0x00: fixed)
+    sendData(1) = COMMAND_ID
+
+    ' Buzzer control
+    sendData(2) = (limit * (2 ^ 4) Or buz_state)
+
+    ' buzzer scale
+    sendData(3) = (BUZZER_PITCH_DFLT_A * (2 ^ 4) Or BUZZER_PITCH_DFLT_B)
+
+    ' LED control
+    sendData(4) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(5) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(6) = LED_KEEP * (2 ^ 4)
+
+    ' Empty ((0x00: Fixed))
+    sendData(7) = 0
+
+    ' send command
+    Dim ret As Long
+    ret = SendCommand(sendData, UBound(sendData) + 1)
+    If ret <> 0 Then
+        Debug.Print ("failed to send data")
+        SetBuz = -1
+        Exit Function
+    End If
+
+    SetBuz = 0
+End Function
+
+'*******************************************************************************
+'* Specify buzzer scale and pattern to buzz USB controlled laminated signal lights
+'*
+'*   argument
+'*     buz_state[in]: Buzzer pattern
+'*     limit[in]: Continuous operation: 0, frequency operation: 1 to 15
+'*     pitch1[in]: Buzzer scale for note A (Stop: 0x0, A6: 0x1, Bó6: 0x2, B6: 0x3, C7: 0x4, Dó7: 0x5, D7: 0x6, Eó7: 0x7, E7: 0x8, F7: 0x9, Gó7: 0xA, G7: 0xB, Aó7: 0xC, A7 : 0xD, default value for note A: D7: 0xE, default value for note B: (stop): 0xF)
+'*     pitch2[in]: Buzzer scale for note B (Stop: 0x0, A6: 0x1, Bó6: 0x2, B6: 0x3, C7: 0x4, Dó7: 0x5, D7: 0x6, Eó7: 0x7, E7: 0x8, F7: 0x9, Gó7: 0xA, G7: 0xB, Aó7: 0xC, A7 : 0xD, default value for note A: D7: 0xE, default value for note B: (stop): 0xF)
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function SetBuzEx(ByVal buz_state As Byte, ByVal limit As Byte, ByVal pitch1 As Byte, ByVal pitch2 As Byte) As Long
+    Dim sendData(SEND_BUFFER_SIZE - 1) As Byte
+
+    ' command version (0x00: fixed)
+    sendData(0) = COMMAND_VERSION
+
+    ' Command ID (0x00: fixed)
+    sendData(1) = COMMAND_ID
+
+    ' Buzzer control
+    sendData(2) = (limit * (2 ^ 4) Or buz_state)
+
+    ' buzzer scale
+    sendData(3) = (pitch1 * (2 ^ 4) Or pitch2)
+
+    ' LED control
+    sendData(4) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(5) = (LED_KEEP * (2 ^ 4) Or LED_KEEP)
+    sendData(6) = LED_KEEP * (2 ^ 4)
+
+    ' Empty ((0x00: Fixed))
+    sendData(7) = 0
+
+    ' send command
+    Dim ret As Long
+    ret = SendCommand(sendData, UBound(sendData) + 1)
+    If ret <> 0 Then
+        Debug.Print ("failed to send data")
+        SetBuzEx = -1
+        Exit Function
+    End If
+
+    SetBuzEx = 0
+End Function
+
+'*******************************************************************************
+'* Turn off all LED units and stop the buzzer
+'*
+'*   return value
+'*     Success: 0, Failure: non-0
+'*******************************************************************************
+Private Function Reset() As Long
+    Dim sendData(SEND_BUFFER_SIZE - 1) As Byte
+
+    ' command version (0x00: fixed)
+    sendData(0) = COMMAND_VERSION
+
+    ' Command ID (0x00: fixed)
+    sendData(1) = COMMAND_ID
+
+    ' Buzzer control
+    sendData(2) = BUZZER_OFF
+
+    ' buzzer scale
+    sendData(3) = BUZZER_PITCH_OFF
+
+    ' LED control
+    sendData(4) = LED_OFF
+    sendData(5) = LED_OFF
+    sendData(6) = LED_OFF
+
+    ' Empty ((0x00: Fixed))
+    sendData(7) = 0
+
+    ' send command
+    Dim ret As Long
+    ret = SendCommand(sendData, UBound(sendData) + 1)
+    If ret <> 0 Then
+        Debug.Print ("failed to send data")
+        Reset = -1
+        Exit Function
+    End If
+
+    Reset = 0
+End Function
